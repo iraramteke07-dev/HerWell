@@ -1,5 +1,5 @@
 streamlit
 chromadb
-groq
+openai
 python-dotenv
 pypdf
