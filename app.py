@@ -46,23 +46,23 @@ def ensure_theme_file():
 
 ensure_theme_file()
 
+@st.cache_resource(show_spinner="Building HerWell knowledge base (about 1 minute). Please don't refresh...")
 def ensure_vector_db():
-    """Rebuild the knowledge base if it is missing, empty or unreadable."""
+    """Build the knowledge base once. cache_resource makes every visitor wait for the
+    same single build, so two page loads can't delete each other's half-built database."""
     base_dir = Path(__file__).resolve().parent
     db_dir = base_dir / "chroma_db"
-    try:
-        import chromadb
-        chromadb.PersistentClient(path=str(db_dir)).get_collection("herwell")
-        return                      # database is fine
-    except Exception:
-        pass
-    with st.spinner("Building HerWell knowledge base for the first time (takes ~30 seconds)..."):
-        shutil.rmtree(db_dir, ignore_errors=True)
-        result = subprocess.run(
-            [sys.executable, str(base_dir / "ingest.py")], capture_output=True, text=True
-        )
+    marker = db_dir / ".built"
+    if marker.exists():
+        return True
+    shutil.rmtree(db_dir, ignore_errors=True)          # discard any leftover/partial database
+    result = subprocess.run(
+        [sys.executable, str(base_dir / "ingest.py")], capture_output=True, text=True
+    )
     if result.returncode != 0:
         raise RuntimeError("Building the knowledge base failed:\n" + (result.stdout + result.stderr)[-1500:])
+    marker.write_text("ok")
+    return True
 
 
 try:
