@@ -2,9 +2,7 @@ import html
 from datetime import date, datetime
 from pathlib import Path
 
-import pandas as pd
 import streamlit as st
-import streamlit.components.v1 as components
 
 st.set_page_config(
     page_title="HerWell",
@@ -47,10 +45,8 @@ try:
     from rag import answer
 except Exception as e:
     st.title("🌸 HerWell")
-    st.error("HerWell couldn't start because the setup looks incomplete.")
+    st.error(f"HerWell couldn't start: {e}")
     st.info("Checklist: 1) run `python ingest.py`  2) check your `.env` with `python check_env.py`.")
-    with st.expander("Technical details (for the developer)"):
-        st.code(str(e))
     st.stop()
 
 from safety import EMERGENCY_NUMBER, TELE_MANAS, WOMEN_HELPLINE, get_alert
@@ -97,7 +93,8 @@ st.markdown(
 )
 
 USER_AVATAR, BOT_AVATAR = "🙂", "🌸"
-CHAT_VIEW, CYCLE_VIEW, PHASES_VIEW = "💬 Ask HerWell", "📅 Cycle tracker", "🌙 Cycle phases"
+CHAT_VIEW, CYCLE_VIEW = "💬 Ask HerWell", "📅 Cycle tracker"
+DEFAULT_NAME = "lover"      # used when no nickname is entered. Change it to anything you like.
 
 st.session_state.setdefault("chat", [])      # [{role, content, sources}]
 st.session_state.setdefault("periods", [])   # list of dates
@@ -111,43 +108,6 @@ CHIPS = [
     ("🌿 PCOS symptoms", "What are common symptoms of PCOS?"),
     ("🔥 Burning when I pee", "Why does it burn when I pee, and could it be a UTI?"),
     ("💧 Preventing UTIs", "How can I help prevent UTIs?"),
-    ("🌙 Cycle phases", "What are the phases of the menstrual cycle and what happens in each one?"),
-    ("📈 Hormone changes", "How do estrogen and progesterone change during the menstrual cycle?"),
-]
-
-# ------------------------------------------------------------------ cycle phase content
-# Typical 28-day cycle. Real cycles vary, so everything is shown as an estimate.
-PHASES = [
-    {
-        "emoji": "🩸", "name": "Menstrual phase", "days": "Days 1-5",
-        "hormones": "Estrogen and progesterone are both at their lowest.",
-        "what": "The thickened lining of the uterus sheds, which is your period. "
-                "Cramps, tiredness and low mood are common.",
-        "tip": "Rest, gentle warmth and iron-rich foods can help you feel better.",
-    },
-    {
-        "emoji": "🌱", "name": "Follicular phase", "days": "Days 1-13 (starts with your period)",
-        "hormones": "Estrogen rises steadily.",
-        "what": "Follicles in the ovary mature and the uterine lining rebuilds. "
-                "Many people feel more energetic and positive as estrogen climbs.",
-        "tip": "A good time for new tasks, workouts and social plans if you feel up to it.",
-    },
-    {
-        "emoji": "🥚", "name": "Ovulation", "days": "Around day 14",
-        "hormones": "Estrogen peaks, then a surge of LH (luteinizing hormone) releases the egg.",
-        "what": "The egg is released and survives about 12-24 hours. The fertile window is roughly "
-                "the 5 days before ovulation plus the day itself. Some people notice clear, stretchy "
-                "discharge or mild one-sided pain.",
-        "tip": "Tracking this helps if you are trying to conceive or trying to avoid pregnancy.",
-    },
-    {
-        "emoji": "🌙", "name": "Luteal phase", "days": "Days 15-28",
-        "hormones": "Progesterone rises and peaks about a week after ovulation. Estrogen has a smaller "
-                    "second rise. If there is no pregnancy, both fall before the next period.",
-        "what": "As hormones drop, some people get PMS: bloating, breast tenderness, mood swings, "
-                "cravings or trouble sleeping.",
-        "tip": "Regular sleep, light exercise and less caffeine and salt can ease PMS.",
-    },
 ]
 
 
@@ -179,38 +139,12 @@ def cycle_snapshot():
 
 def hero_html(name):
     salutation, emoji, subtitle = greeting_parts()
-    who = f", {html.escape(name)}" if name else ""     # no name entered -> no name shown
     return (
         '<div class="hero">'
-        f"<h1>{salutation}{who} {emoji}</h1>"
+        f"<h1>{salutation}, {html.escape(name)} {emoji}</h1>"
         f"<p>{subtitle}</p>"
         f'<span class="pill">{cycle_snapshot()}</span>'
         "</div>"
-    )
-
-
-def scroll_to_top_once():
-    """The chat box grabs focus when the page opens, which can make the page jump down.
-    This small script scrolls back to the top (the greeting) once per visit."""
-    if st.session_state.get("scrolled_top"):
-        return
-    st.session_state.scrolled_top = True
-    components.html(
-        """
-        <script>
-        const doc = window.parent.document;
-        const goTop = () => {
-            const main = doc.querySelector('[data-testid="stMain"]')
-                      || doc.querySelector('section.main')
-                      || doc.querySelector('.main');
-            if (main) main.scrollTo({top: 0});
-            window.parent.scrollTo(0, 0);
-        };
-        goTop();
-        [100, 300, 700, 1200].forEach(ms => setTimeout(goTop, ms));
-        </script>
-        """,
-        height=0,
     )
 
 
@@ -255,101 +189,10 @@ def respond(question):
     return reply, unique_sources(hits)
 
 
-# ------------------------------------------------------------------ cycle phases view
-def _curve(points):
-    """Join a few key points {day: level} into one smooth-ish line for days 1-28."""
-    days = sorted(points)
-    out = []
-    for d in range(1, 29):
-        for a, b in zip(days, days[1:]):
-            if a <= d <= b:
-                t = (d - a) / (b - a)
-                out.append(points[a] + t * (points[b] - points[a]))
-                break
-    return out
-
-
-def hormone_df():
-    estrogen = _curve({1: 15, 5: 20, 13: 100, 15: 45, 21: 70, 28: 15})
-    progesterone = _curve({1: 5, 14: 5, 21: 100, 28: 8})
-    return pd.DataFrame(
-        {"Estrogen": estrogen, "Progesterone": progesterone},
-        index=pd.Index(range(1, 29), name="Cycle day"),
-    )
-
-
-def current_cycle_day():
-    """Day of the cycle (1 = first day of the last logged period), or None."""
-    periods = st.session_state.periods
-    if not periods:
-        return None
-    try:
-        last = max(periods)
-        if isinstance(last, datetime):
-            last = last.date()
-        day = (date.today() - last).days + 1
-    except Exception:
-        return None
-    return day if 1 <= day <= 45 else None
-
-
-def phase_index(day, cycle_len=28):
-    ovulation = cycle_len - 14
-    if day <= 5:
-        return 0
-    if day < ovulation - 1:
-        return 1
-    if day <= ovulation + 1:
-        return 2
-    return 3
-
-
-def render_phases():
-    st.subheader("🌙 Your cycle in 4 phases")
-    st.write(
-        "Your cycle is steered by hormones that rise and fall in a pattern. "
-        "Day 1 is the first day of your period."
-    )
-
-    day = current_cycle_day()
-    current = phase_index(day) if day else None
-    if day:
-        st.info(
-            f"From the dates you logged, you're around **day {day}**, "
-            f"probably in the **{PHASES[current]['name']}** (estimate only)."
-        )
-    else:
-        st.caption("Log your period dates in the Cycle tracker to see which phase you're probably in.")
-
-    st.markdown("**How estrogen and progesterone change over a typical 28-day cycle**")
-    st.line_chart(hormone_df(), color=["#D6336C", "#7C4DFF"], height=260)
-    st.caption(
-        "Illustrative picture of relative levels, not real measurements. "
-        "Cycles of about 21-35 days are common, so your timing may differ."
-    )
-
-    for i, p in enumerate(PHASES):
-        label = f"{p['emoji']} {p['name']} · {p['days']}"
-        if i == current:
-            label += "  ← you are here"
-        with st.expander(label, expanded=(i == current)):
-            st.markdown(f"**Hormones:** {p['hormones']}")
-            st.markdown(f"**What happens:** {p['what']}")
-            st.markdown(f"**Tip:** {p['tip']}")
-
-    st.button(
-        "💬 Ask HerWell about my cycle",
-        key="phases-ask",
-        on_click=ask_in_chat,
-        args=("Can you explain the phases of my menstrual cycle and the hormone changes in simple words?",),
-    )
-    st.caption("General information only. If your cycle is very irregular or painful, please see a doctor.")
-
-
 # ------------------------------------------------------------------ sidebar
 with st.sidebar:
     st.markdown("### 🌸 HerWell")
-    st.write("Friendly, document-based information about **periods, PCOS, UTIs and your cycle**.")
+    st.write("Friendly, document-based information about **periods, PCOS and UTIs**.")
     st.text_input(
         "What should I call you?",
         key="nick",
@@ -374,24 +217,17 @@ with st.sidebar:
         st.session_state.chat = []
         st.rerun()
 
-name = (st.session_state.get("nick") or "").strip()
+name = (st.session_state.get("nick") or "").strip() or DEFAULT_NAME
 
-view = st.radio(
-    "View",
-    [CHAT_VIEW, CYCLE_VIEW, PHASES_VIEW],
-    horizontal=True,
-    label_visibility="collapsed",
-    key="view",
-)
+view = st.radio("View", [CHAT_VIEW, CYCLE_VIEW], horizontal=True, label_visibility="collapsed", key="view")
 
 # ------------------------------------------------------------------ chat view
 if view == CHAT_VIEW:
-    prompt = st.chat_input("Ask about periods, PCOS, UTIs or your cycle...")
+    prompt = st.chat_input("Ask about periods, PCOS or UTIs...")
     if not prompt:
         prompt = st.session_state.pop("pending", None)
 
     if not st.session_state.chat and not prompt:
-        scroll_to_top_once()
         st.markdown(hero_html(name), unsafe_allow_html=True)
         st.markdown("**What's on your mind?**")
         for start in range(0, len(CHIPS), 3):
@@ -423,10 +259,6 @@ if view == CHAT_VIEW:
         st.session_state.chat.append({"role": "assistant", "content": reply, "sources": sources})
 
 # ------------------------------------------------------------------ cycle tracker
-elif view == CYCLE_VIEW:
-    render_tracker(ask_in_chat)
-
-# ------------------------------------------------------------------ cycle phases
 else:
-    render_phases()
+    render_tracker(ask_in_chat)
 
