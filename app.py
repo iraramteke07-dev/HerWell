@@ -94,7 +94,7 @@ st.markdown(
 
 USER_AVATAR, BOT_AVATAR = "🙂", "🌸"
 CHAT_VIEW, CYCLE_VIEW = "💬 Ask HerWell", "📅 Cycle tracker"
-DEFAULT_NAME = "lovely"      # used when no nickname is entered. Change it to anything you like.
+DEFAULT_NAME = "lover"      # used when no nickname is entered. Change it to anything you like.
 
 st.session_state.setdefault("chat", [])      # [{role, content, sources}]
 st.session_state.setdefault("periods", [])   # list of dates
