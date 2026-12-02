@@ -57,7 +57,7 @@ from tracker import estimate_cycle
 st.markdown(
     """
     <style>
-    .block-container {padding-top: 1.5rem; max-width: 820px;}
+    .block-container {padding-top: 5rem; max-width: 820px;}
     footer {visibility: hidden;}
 
     .hero {
