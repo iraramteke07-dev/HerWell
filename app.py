@@ -1,4 +1,6 @@
 import html
+import subprocess
+import sys
 from datetime import date, datetime
 from pathlib import Path
 
@@ -12,9 +14,6 @@ st.set_page_config(
 )
 
 # ------------------------------------------------------------------ pink theme
-# Streamlit reads colours from .streamlit/config.toml. To save you from creating
-# that dot-folder by hand, the app creates it on first run (best effort).
-# Restart Streamlit once after the first run to see the full pink theme.
 THEME_TOML = """[theme]
 base = "light"
 primaryColor = "#D6336C"
@@ -36,12 +35,22 @@ def ensure_theme_file():
             folder.mkdir(exist_ok=True)
             target.write_text(THEME_TOML, encoding="utf-8")
     except Exception:
-        pass   # read-only folder (e.g. some hosts): the app still works without it
+        pass
 
 
 ensure_theme_file()
 
+
+def ensure_vector_db():
+    base_dir = Path(__file__).resolve().parent
+    db_dir = base_dir / "chroma_db"
+    if not db_dir.exists() or not any(db_dir.iterdir()):
+        with st.spinner("Building HerWell knowledge base for the first time (takes ~30 seconds)..."):
+            subprocess.run([sys.executable, str(base_dir / "ingest.py")], check=True)
+
+
 try:
+    ensure_vector_db()
     from rag import answer
 except Exception as e:
     st.title("🌸 HerWell")
@@ -53,7 +62,6 @@ from safety import EMERGENCY_NUMBER, TELE_MANAS, WOMEN_HELPLINE, get_alert
 from cycle_ui import render_tracker
 from tracker import estimate_cycle
 
-# Every element below sets its own colours, so it stays readable in light or dark mode.
 st.markdown(
     """
     <style>
@@ -94,13 +102,12 @@ st.markdown(
 
 USER_AVATAR, BOT_AVATAR = "🙂", "🌸"
 CHAT_VIEW, CYCLE_VIEW = "💬 Ask HerWell", "📅 Cycle tracker"
-DEFAULT_NAME = "lover"      # used when no nickname is entered. Change it to anything you like.
+DEFAULT_NAME = "lover"
 
-st.session_state.setdefault("chat", [])      # [{role, content, sources}]
-st.session_state.setdefault("periods", [])   # list of dates
+st.session_state.setdefault("chat", [])
+st.session_state.setdefault("periods", [])
 st.session_state.setdefault("view", CHAT_VIEW)
 
-# (button label, question that is asked)
 CHIPS = [
     ("😣 Period cramps", "What can help with period cramps and pain?"),
     ("🩸 Heavy periods", "What counts as a heavy period, and when should I see a doctor?"),
@@ -111,9 +118,7 @@ CHIPS = [
 ]
 
 
-# ------------------------------------------------------------------ helpers
 def greeting_parts():
-    """(salutation, emoji, subtitle) based on the local time of day."""
     hour = datetime.now().hour
     if 5 <= hour < 12:
         return "Good morning", "🌅", "How are you feeling today?"
@@ -149,7 +154,6 @@ def hero_html(name):
 
 
 def history():
-    """Last 6 messages, without the extra 'sources' key (the API rejects it)."""
     return [{"role": m["role"], "content": m["content"]} for m in st.session_state.chat][-6:]
 
 
@@ -171,25 +175,22 @@ def show_sources(sources):
 
 
 def ask(question):
-    """Button callback: queue a question as if the user had typed it."""
     st.session_state.pending = question
 
 
 def ask_in_chat(question):
-    """Button callback (used by the cycle tracker): jump to the chat and ask."""
     st.session_state.pending = question
     st.session_state.view = CHAT_VIEW
 
 
 def respond(question):
-    alert = get_alert(question)               # safety check BEFORE the LLM
+    alert = get_alert(question)
     if alert:
         return alert, []
     reply, hits = answer(question, history())
     return reply, unique_sources(hits)
 
 
-# ------------------------------------------------------------------ sidebar
 with st.sidebar:
     st.markdown("### 🌸 HerWell")
     st.write("Friendly, document-based information about **periods, PCOS and UTIs**.")
@@ -221,7 +222,6 @@ name = (st.session_state.get("nick") or "").strip() or DEFAULT_NAME
 
 view = st.radio("View", [CHAT_VIEW, CYCLE_VIEW], horizontal=True, label_visibility="collapsed", key="view")
 
-# ------------------------------------------------------------------ chat view
 if view == CHAT_VIEW:
     prompt = st.chat_input("Ask about periods, PCOS or UTIs...")
     if not prompt:
@@ -258,7 +258,5 @@ if view == CHAT_VIEW:
         st.session_state.chat.append({"role": "user", "content": prompt})
         st.session_state.chat.append({"role": "assistant", "content": reply, "sources": sources})
 
-# ------------------------------------------------------------------ cycle tracker
 else:
     render_tracker(ask_in_chat)
-
